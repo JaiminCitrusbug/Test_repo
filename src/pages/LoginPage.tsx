@@ -37,7 +37,17 @@ const LoginPage = () => {
         title: "Login successful",
         description: "Welcome to Medical SOAP Notes",
       });
-      navigate("/dashboard");
+      
+      // Check if there's a redirect URL saved from a previous access attempt
+      const redirectUrl = sessionStorage.getItem('redirectAfterLogin');
+      if (redirectUrl) {
+        console.log('LoginPage: Redirecting to saved URL:', redirectUrl);
+        sessionStorage.removeItem('redirectAfterLogin');
+        navigate(redirectUrl);
+      } else {
+        console.log('LoginPage: Redirecting to dashboard');
+        navigate("/dashboard");
+      }
     } catch (error: any) {
       const errorMessage = error.message || "Login failed. Please check your credentials and try again.";
       toast({

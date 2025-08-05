@@ -1,55 +1,85 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { apiClient, Session } from "@/lib/api";
+import { useAppStore } from "@/stores/appStore";
+import { apiClient } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Stethoscope,
   User,
   Calendar,
   Clock,
   Play,
-  LogOut,
   Plus,
   FileText,
-  Loader2
+  Loader2,
+  LogOut
 } from "lucide-react";
 
 const DashboardPage = () => {
   const [patientName, setPatientName] = useState("");
   const [patientEmail, setPatientEmail] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
-  const [sessions, setSessions] = useState<Session[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isLoadingSessions, setIsLoadingSessions] = useState(true);
-  const { logout, user } = useAuth();
+  
+  const { user, isAuthenticated } = useAuth(); // Destructured user and isAuthenticated
   const navigate = useNavigate();
   const { toast } = useToast();
 
+  const {
+    sessions,
+    sessionsLoading,
+    setSessions,
+    setSessionsLoading,
+    setSessionsError,
+    addSession,
+  } = useAppStore();
+
+  const handleLogout = () => {
+    // Clear auth data
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    // Redirect to login
+    navigate('/login');
+    toast({
+      title: "Logged out",
+      description: "You have been successfully logged out",
+    });
+  };
+
   useEffect(() => {
+    console.log('DashboardPage: Component mounted');
+    console.log('DashboardPage: User:', user);
+    console.log('DashboardPage: Is authenticated:', isAuthenticated);
+    console.log('DashboardPage: Loading sessions...');
     loadSessions();
   }, []);
 
   const loadSessions = async () => {
     try {
-      setIsLoadingSessions(true);
+      console.log('DashboardPage: Starting to load sessions');
+      setSessionsLoading(true);
+      setSessionsError(null);
+      
       const response = await apiClient.listSessions(1, 10);
+      console.log('DashboardPage: API response:', response);
       if (response.status) {
         setSessions(response.data);
+        console.log('DashboardPage: Sessions loaded:', response.data);
       }
     } catch (error: any) {
-      console.error('Failed to load sessions:', error);
+      console.error('DashboardPage: Failed to load sessions:', error);
+      setSessionsError(error.message || "Failed to load sessions");
       toast({
         title: "Failed to load sessions",
         description: error.message || "Please try again later",
         variant: "destructive",
       });
     } finally {
-      setIsLoadingSessions(false);
+      setSessionsLoading(false);
     }
   };
 
@@ -73,6 +103,9 @@ const DashboardPage = () => {
       });
 
       if (response.status && response.data) {
+        // Add to store
+        addSession(response.data);
+        
         toast({
           title: "Session started",
           description: `Session created for ${patientName}`,
@@ -95,16 +128,6 @@ const DashboardPage = () => {
       });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-      navigate("/login");
-    } catch (error) {
-      console.error('Logout error:', error);
-      navigate("/login");
     }
   };
 
@@ -131,13 +154,15 @@ const DashboardPage = () => {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
+      {/* Simple Header */}
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center space-x-3">
-              <Stethoscope className="w-8 h-8 text-blue-600" />
-              <h1 className="text-xl font-semibold text-gray-900">Medical SOAP Notes</h1>
+              <FileText className="w-8 h-8 text-blue-600" />
+              <h1 className="text-xl font-semibold text-gray-900">
+                Medical SOAP Notes - Dashboard
+              </h1>
             </div>
             <div className="flex items-center space-x-4">
               <span className="text-sm text-gray-600">
@@ -145,31 +170,45 @@ const DashboardPage = () => {
               </span>
               <Button
                 variant="outline"
+                onClick={() => navigate("/sessions")}
+                className="flex items-center space-x-2"
+              >
+                <FileText className="w-4 h-4" />
+                <span>View Sessions</span>
+              </Button>
+              <Button
+                variant="outline"
                 onClick={handleLogout}
                 className="flex items-center space-x-2"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Logout</span>
-              </Button>
+        </Button>
             </div>
           </div>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-6">
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">Dashboard</h2>
+          <p className="text-gray-600">Manage your patient sessions and consultations</p>
+      </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* New Session Card */}
+          {/* New Session Card - Always visible on the left */}
           <div className="lg:col-span-1">
-            <Card className="shadow-lg">
-              <CardHeader>
+            <Card className="shadow-lg sticky top-8">
+          <CardHeader>
                 <CardTitle className="flex items-center space-x-2">
-                  <Plus className="w-5 h-5" />
-                  <span>New Session</span>
+                  <Plus className="w-5 h-5 text-blue-600" />
+                  <span>New Patient Session</span>
                 </CardTitle>
-                <CardDescription>
+            <CardDescription>
                   Start a new patient consultation session
-                </CardDescription>
-              </CardHeader>
+            </CardDescription>
+          </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="patientName">Patient Name *</Label>
@@ -177,7 +216,7 @@ const DashboardPage = () => {
                     <User className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                     <Input
                       id="patientName"
-                      placeholder="Enter patient name"
+                      placeholder="Enter patient's full name"
                       value={patientName}
                       onChange={(e) => setPatientName(e.target.value)}
                       className="pl-10"
@@ -225,25 +264,25 @@ const DashboardPage = () => {
                       Start New Session
                     </>
                   )}
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
 
-          {/* Recent Sessions */}
+          {/* Sessions List - Always visible on the right */}
           <div className="lg:col-span-2">
             <Card className="shadow-lg">
-              <CardHeader>
+          <CardHeader>
                 <CardTitle className="flex items-center space-x-2">
-                  <Calendar className="w-5 h-5" />
-                  <span>Recent Sessions</span>
+                  <FileText className="w-5 h-5 text-green-600" />
+                  <span>Patient Sessions</span>
                 </CardTitle>
-                <CardDescription>
+            <CardDescription>
                   View and manage your patient sessions
-                </CardDescription>
-              </CardHeader>
+            </CardDescription>
+          </CardHeader>
               <CardContent>
-                {isLoadingSessions ? (
+                {sessionsLoading ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
                     <span className="ml-2 text-gray-600">Loading sessions...</span>
@@ -252,56 +291,55 @@ const DashboardPage = () => {
                   <div className="text-center py-8 text-gray-500">
                     <FileText className="w-12 h-12 mx-auto mb-4 text-gray-300" />
                     <p>No sessions yet. Start your first recording!</p>
+                    <p className="text-sm text-gray-400 mt-2">
+                      Use the form on the left to create your first session
+                    </p>
                   </div>
                 ) : (
                   <div className="space-y-4">
                     {sessions.map((session) => (
                       <div
                         key={session.id}
-                        className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition-colors"
+                        className="flex items-center justify-between p-4 border rounded-md shadow-sm hover:bg-gray-50 transition-colors cursor-pointer"
+                        onClick={() => handleViewSession(session.id)}
                       >
                         <div className="flex items-center space-x-4">
-                          <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-                            <User className="w-5 h-5 text-blue-600" />
-                          </div>
+                          <User className="h-5 w-5 text-gray-600" />
                           <div>
-                            <h3 className="font-medium text-gray-900">{session.patient_name}</h3>
-                            <div className="flex items-center space-x-4 text-sm text-gray-500">
-                              <span className="flex items-center">
-                                <Calendar className="w-4 h-4 mr-1" />
-                                {formatDate(session.created_at)}
-                              </span>
+                            <p className="font-medium text-gray-900">{session.patient_name}</p>
+                            <div className="flex items-center text-sm text-gray-500">
+                              <Calendar className="h-4 w-4 mr-1" /> {formatDate(session.created_at)}
                               {session.audio_duration && (
-                                <span className="flex items-center">
-                                  <Clock className="w-4 h-4 mr-1" />
-                                  {session.audio_duration}
-                                </span>
-                              )}
+                                <Clock className="h-4 w-4 ml-3 mr-1" />
+                              )} {session.audio_duration}
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(session.status)}`}>
                             {session.status}
                           </span>
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => handleViewSession(session.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleViewSession(session.id);
+                            }}
                           >
                             <Play className="w-4 h-4 mr-1" />
                             View
-                          </Button>
-                        </div>
+              </Button>
+            </div>
                       </div>
                     ))}
                   </div>
                 )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
+        </div>
+      </main>
     </div>
   );
 };

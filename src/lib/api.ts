@@ -290,7 +290,7 @@ class ApiClient {
       method: 'POST',
     });
     
-    this.clearAccessToken();
+        this.clearAccessToken();
     return response;
   }
 
