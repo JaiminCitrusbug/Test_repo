@@ -45,6 +45,7 @@ const SessionPage = () => {
   const [doctorEmail, setDoctorEmail] = useState("");
   const [patientEmail, setPatientEmail] = useState("");
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [micPermission, setMicPermission] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
   
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -56,6 +57,7 @@ const SessionPage = () => {
     if (sessionId) {
       loadSession();
     }
+    checkMicrophonePermission();
   }, [sessionId]);
 
   useEffect(() => {
@@ -68,6 +70,73 @@ const SessionPage = () => {
       });
     }
   }, [session]);
+
+  const checkMicrophonePermission = async () => {
+    try {
+      if (navigator.permissions) {
+        const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        setMicPermission(permission.state);
+        
+        permission.onchange = () => {
+          setMicPermission(permission.state);
+        };
+      } else {
+        // Fallback for browsers that don't support permissions API
+        setMicPermission('prompt');
+      }
+    } catch (error) {
+      console.error('Error checking microphone permission:', error);
+      setMicPermission('prompt');
+    }
+  };
+
+  const requestMicrophonePermission = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          sampleRate: 44100
+        } 
+      });
+      
+      // Stop the stream immediately after getting permission
+      stream.getTracks().forEach(track => track.stop());
+      setMicPermission('granted');
+      
+      toast({
+        title: "Microphone permission granted",
+        description: "You can now start recording",
+      });
+      
+      return true;
+    } catch (error: any) {
+      console.error('Failed to get microphone permission:', error);
+      setMicPermission('denied');
+      
+      let errorMessage = "Failed to get microphone permission";
+      
+      if (error.name === 'NotAllowedError') {
+        errorMessage = "Microphone access denied. Please allow microphone permissions in your browser settings.";
+      } else if (error.name === 'NotFoundError') {
+        errorMessage = "No microphone found. Please connect a microphone and try again.";
+      } else if (error.name === 'NotReadableError') {
+        errorMessage = "Microphone is already in use by another application.";
+      } else if (error.name === 'OverconstrainedError') {
+        errorMessage = "Microphone doesn't meet the required specifications.";
+      } else if (error.name === 'TypeError') {
+        errorMessage = "Microphone access is not supported in this browser.";
+      }
+      
+      toast({
+        title: "Microphone permission failed",
+        description: errorMessage,
+        variant: "destructive",
+      });
+      
+      return false;
+    }
+  };
 
   const loadSession = async () => {
     if (!sessionId) return;
@@ -93,8 +162,31 @@ const SessionPage = () => {
 
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
+      // First, check if we can access the microphone
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          sampleRate: 44100
+        } 
+      });
+      
+      // Try to find a supported MIME type
+      let mimeType = 'audio/webm;codecs=opus';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'audio/webm';
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          mimeType = 'audio/mp4';
+          if (!MediaRecorder.isTypeSupported(mimeType)) {
+            mimeType = 'audio/wav';
+            if (!MediaRecorder.isTypeSupported(mimeType)) {
+              mimeType = '';
+            }
+          }
+        }
+      }
+      
+      const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -103,7 +195,9 @@ const SessionPage = () => {
       };
 
       mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
+        const audioBlob = new Blob(audioChunksRef.current, { 
+          type: mimeType || 'audio/webm' 
+        });
         await uploadAudio(audioBlob);
       };
 
@@ -120,11 +214,26 @@ const SessionPage = () => {
         title: "Recording started",
         description: "Recording in progress...",
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to start recording:', error);
+      
+      let errorMessage = "Failed to start recording";
+      
+      if (error.name === 'NotAllowedError') {
+        errorMessage = "Microphone access denied. Please allow microphone permissions and try again.";
+      } else if (error.name === 'NotFoundError') {
+        errorMessage = "No microphone found. Please connect a microphone and try again.";
+      } else if (error.name === 'NotReadableError') {
+        errorMessage = "Microphone is already in use by another application.";
+      } else if (error.name === 'OverconstrainedError') {
+        errorMessage = "Microphone doesn't meet the required specifications.";
+      } else if (error.name === 'TypeError') {
+        errorMessage = "Microphone access is not supported in this browser.";
+      }
+      
       toast({
         title: "Recording failed",
-        description: "Please allow microphone access and try again",
+        description: errorMessage,
         variant: "destructive",
       });
     }
@@ -153,7 +262,20 @@ const SessionPage = () => {
     
     try {
       setIsUploading(true);
-      const audioFile = new File([audioBlob], 'recording.wav', { type: 'audio/wav' });
+      
+      // Determine file extension based on MIME type
+      let fileExtension = 'webm';
+      let mimeType = 'audio/webm';
+      
+      if (audioBlob.type.includes('mp4')) {
+        fileExtension = 'mp4';
+        mimeType = 'audio/mp4';
+      } else if (audioBlob.type.includes('wav')) {
+        fileExtension = 'wav';
+        mimeType = 'audio/wav';
+      }
+      
+      const audioFile = new File([audioBlob], `recording.${fileExtension}`, { type: mimeType });
       const response = await apiClient.uploadAudio(sessionId, audioFile);
       
       if (response.status) {
@@ -376,20 +498,61 @@ const SessionPage = () => {
                           <Mic className="w-8 h-8 text-gray-400" />
                         </div>
                         <p className="text-gray-600">Ready to record</p>
+                        {micPermission === 'denied' && (
+                          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                            <p className="text-sm text-red-600 font-medium mb-2">
+                              Microphone access denied
+                            </p>
+                            <p className="text-xs text-red-500">
+                              Please allow microphone permissions in your browser settings and refresh the page.
+                            </p>
+                          </div>
+                        )}
+                        {micPermission === 'prompt' && (
+                          <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                            <p className="text-sm text-blue-600 font-medium mb-2">
+                              Microphone permission required
+                            </p>
+                            <p className="text-xs text-blue-500">
+                              Click "Start Recording" to allow microphone access for audio recording.
+                            </p>
+                          </div>
+                        )}
+                        {micPermission === 'granted' && (
+                          <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                            <p className="text-sm text-green-600 font-medium mb-2">
+                              Microphone ready
+                            </p>
+                            <p className="text-xs text-green-500">
+                              Your microphone is ready for recording patient consultations.
+                            </p>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                   
                   <div className="flex space-x-4">
                     {!isRecording ? (
-                      <Button
-                        onClick={startRecording}
-                        className="flex-1 bg-red-600 hover:bg-red-700"
-                        disabled={isUploading}
-                      >
-                        <Mic className="w-4 h-4 mr-2" />
-                        Start Recording
-                      </Button>
+                      micPermission === 'denied' ? (
+                        <Button
+                          onClick={requestMicrophonePermission}
+                          className="flex-1 bg-orange-600 hover:bg-orange-700"
+                          disabled={isUploading}
+                        >
+                          <Mic className="w-4 h-4 mr-2" />
+                          Allow Microphone
+                        </Button>
+                      ) : (
+                        <Button
+                          onClick={startRecording}
+                          className="flex-1 bg-red-600 hover:bg-red-700"
+                          disabled={isUploading}
+                        >
+                          <Mic className="w-4 h-4 mr-2" />
+                          Start Recording
+                        </Button>
+                      )
                     ) : (
                       <Button
                         onClick={stopRecording}
