@@ -84,29 +84,22 @@ const SessionsListPage = () => {
     return new Date(dateString).toLocaleDateString();
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusDisplay = (status: string) => {
     switch (status) {
       case 'active':
-        return 'bg-orange-100 text-orange-800 border-orange-200';
+        return { text: 'Active', color: 'text-blue-600' };
       case 'completed':
-        return 'bg-green-100 text-green-800 border-green-200';
+        return { text: 'Completed', color: 'text-green-600' };
       case 'archived':
-        return 'bg-gray-100 text-gray-800 border-gray-200';
+        return { text: 'Archived', color: 'text-gray-600' };
+      case 'transcribing':
+        return { text: 'Transcribing', color: 'text-orange-600' };
+      case 'failed':
+        return { text: 'Failed', color: 'text-red-600' };
+      case 'recording':
+        return { text: 'Recording', color: 'text-purple-600' };
       default:
-        return 'bg-gray-100 text-gray-800 border-gray-200';
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'active':
-        return '🟢';
-      case 'completed':
-        return '✅';
-      case 'archived':
-        return '📁';
-      default:
-        return '⚪';
+        return { text: status.charAt(0).toUpperCase() + status.slice(1), color: 'text-gray-600' };
     }
   };
 
@@ -193,20 +186,20 @@ const SessionsListPage = () => {
                     <div className="w-12 h-12 bg-gradient-to-r from-orange-400 to-orange-500 rounded-full flex items-center justify-center">
                       <User className="w-6 h-6 text-white" />
                     </div>
-                    <div>
+                <div>
                       <CardTitle className="text-lg text-gray-900 group-hover:text-orange-500 transition-colors">
                         {session.patient?.name || session.patient_name || 'Unknown Patient'}
                       </CardTitle>
                       <CardDescription className="text-sm text-gray-500">
                         {user?.name || 'Doctor'}
-                      </CardDescription>
-                    </div>
+                  </CardDescription>
+                </div>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium border ${getStatusColor(session.status)}`}>
-                      {getStatusIcon(session.status)} {session.status}
-                    </span>
-                  </div>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusDisplay(session.status).color}`}>
+                      {getStatusDisplay(session.status).text}
+                </span>
+              </div>
                 </div>
               </CardHeader>
               <CardContent className="pt-0">
@@ -240,14 +233,14 @@ const SessionsListPage = () => {
                       >
                         <Play className="w-4 h-4 mr-1" />
                         Continue
-                      </Button>
-                    )}
+                    </Button>
+                  )}
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
       )}
 
       {/* Pagination */}
@@ -274,7 +267,7 @@ const SessionsListPage = () => {
               Next
             </Button>
           </div>
-        </div>
+    </div>
       )}
     </ModernLayout>
   );

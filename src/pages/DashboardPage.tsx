@@ -128,16 +128,22 @@ const DashboardPage = () => {
     return new Date(dateString).toLocaleDateString();
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusDisplay = (status: string) => {
     switch (status) {
       case 'active':
-        return 'bg-orange-100 text-orange-800 border-orange-200';
+        return { text: 'Active', color: 'text-blue-600' };
       case 'completed':
-        return 'bg-green-100 text-green-800 border-green-200';
+        return { text: 'Completed', color: 'text-green-600' };
       case 'archived':
-        return 'bg-gray-100 text-gray-800 border-gray-200';
+        return { text: 'Archived', color: 'text-gray-600' };
+      case 'transcribing':
+        return { text: 'Transcribing', color: 'text-orange-600' };
+      case 'failed':
+        return { text: 'Failed', color: 'text-red-600' };
+      case 'recording':
+        return { text: 'Recording', color: 'text-purple-600' };
       default:
-        return 'bg-gray-100 text-gray-800 border-gray-200';
+        return { text: status.charAt(0).toUpperCase() + status.slice(1), color: 'text-gray-600' };
     }
   };
 
@@ -330,8 +336,8 @@ const DashboardPage = () => {
                         </div>
                       </div>
                       <div className="flex items-center space-x-3">
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium border ${getStatusColor(session.status)}`}>
-                          {session.status}
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusDisplay(session.status).color}`}>
+                          {getStatusDisplay(session.status).text}
                         </span>
                         <Button
                           variant="outline"
