@@ -12,6 +12,8 @@ import SignupPage from "./pages/SignupPage";
 import DashboardPage from "./pages/DashboardPage";
 import SessionsListPage from "./pages/SessionsListPage";
 import SessionPage from "./pages/SessionPage";
+import ProfilePage from "./pages/ProfilePage";
+import SettingsPage from "./pages/SettingsPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -72,6 +74,22 @@ const App = () => (
                 element={
                   <ProtectedRoute requireAuth={true}>
                     <SessionPage />
+                  </ProtectedRoute>
+                } 
+              />
+              <Route 
+                path="/profile" 
+                element={
+                  <ProtectedRoute requireAuth={true}>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                } 
+              />
+              <Route 
+                path="/settings" 
+                element={
+                  <ProtectedRoute requireAuth={true}>
+                    <SettingsPage />
                   </ProtectedRoute>
                 } 
               />

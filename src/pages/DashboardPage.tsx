@@ -314,9 +314,11 @@ const DashboardPage = () => {
                         <div className="w-10 h-10 bg-gradient-to-r from-orange-400 to-orange-500 rounded-full flex items-center justify-center">
                           <User className="h-5 w-5 text-white" />
                         </div>
-                        <div>
-                          <p className="font-medium text-gray-900">{session.patient_name}</p>
-                          <div className="flex items-center text-sm text-gray-500">
+                                                            <div>
+                                      <p className="font-medium text-gray-900">
+                                        {session.patient?.name || session.patient_name || 'Unknown Patient'}
+                                      </p>
+                                      <div className="flex items-center text-sm text-gray-500">
                             <Calendar className="h-4 w-4 mr-1" /> {formatDate(session.created_at)}
                             {session.audio_duration && (
                               <>

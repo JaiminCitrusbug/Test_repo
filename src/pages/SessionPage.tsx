@@ -10,8 +10,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import ModernLayout from "@/components/layout/ModernLayout";
 import {
-  Mic,
-  Square,
   FileText,
   Mail,
   Edit,
@@ -41,12 +39,9 @@ const SessionPage = () => {
     assessment: "",
     plan: ""
   });
-  const [isRecording, setIsRecording] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [recordingDuration, setRecordingDuration] = useState(0);
   const [doctorEmail, setDoctorEmail] = useState("");
   const [patientEmail, setPatientEmail] = useState("");
   const [isSendingEmail, setIsSendingEmail] = useState(false);
@@ -54,11 +49,9 @@ const SessionPage = () => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
-  const [transcriptionStatus, setTranscriptionStatus] = useState<string>('idle');
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [isAudioLoading, setIsAudioLoading] = useState(false);
   
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -76,7 +69,6 @@ const SessionPage = () => {
       setError('No session ID provided');
       setIsLoading(false);
     }
-    checkMicrophonePermission();
   }, [sessionId]);
 
   useEffect(() => {
@@ -88,6 +80,13 @@ const SessionPage = () => {
         plan: currentSession.soap_note.plan || ""
       });
     }
+    
+    // Reset audio state when session changes
+    setAudioError(null);
+    setAudioProgress(0);
+    setAudioDuration(0);
+    setIsPlaying(false);
+    setIsAudioLoading(false);
   }, [currentSession]);
 
   // Poll for transcription status if session is transcribing
@@ -107,186 +106,39 @@ const SessionPage = () => {
     };
   }, [currentSession?.status, currentSession?.deepgram_request_id]);
 
-  const checkMicrophonePermission = async () => {
-    try {
-      if (navigator.permissions) {
-        await navigator.permissions.query({ name: 'microphone' as PermissionName });
-      }
-    } catch (error) {
-      console.error('Error checking microphone permission:', error);
+  // Debug audio file path
+  useEffect(() => {
+    if (currentSession?.audio_file_path) {
+      console.log('Audio file path (S3 presigned):', currentSession.audio_file_path);
+      console.log('Audio proxy URL:', currentSession.audio_file_path);
+    } else {
+      console.log('No audio file path available for session');
     }
-  };
+  }, [currentSession?.audio_file_path]);
 
   const loadSession = async () => {
-    if (!sessionId) {
-      setError('No session ID provided');
-      setIsLoading(false);
-      return;
-    }
-
+    if (!sessionId) return;
+    
     try {
-      console.log('SessionPage: Loading session:', sessionId);
-      setIsLoading(true);
-      setError(null);
-
+      console.log('Loading session:', sessionId);
       const response = await apiClient.getSession(sessionId);
-      console.log('SessionPage: API response:', response);
-
+      
       if (response.status) {
+        console.log('loaded:', response.data);
         setCurrentSession(response.data);
-        console.log('SessionPage: Session loaded:', response.data);
         
-        // Update transcription status based on session status
-        if (response.data.status === 'transcribing') {
-          setTranscriptionStatus('processing');
-        } else if (response.data.status === 'completed' && response.data.transcript) {
-          setTranscriptionStatus('completed');
-        } else if (response.data.status === 'failed') {
-          setTranscriptionStatus('failed');
-        }
+        // The backend now returns presigned URLs directly in the session data
+        // So we don't need to make additional calls for audio URLs
+        // The audio_file_path should already be a CORS-free presigned URL
+        console.log('Audio file path (should be presigned):', response.data.audio_file_path);
       } else {
-        throw new Error(response.message || 'Failed to load session');
+        setError(response.message || 'Failed to load session');
       }
-    } catch (error: any) {
-      console.error('SessionPage: Failed to load session:', error);
-      setError(error.message || 'Failed to load session');
-      toast({
-        title: "Failed to load session",
-        description: error.message || "Please try again later",
-        variant: "destructive",
-      });
+    } catch (error) {
+      console.error('Error loading session:', error);
+      setError('Failed to load session');
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const requestMicrophonePermission = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach(track => track.stop()); // Stop the stream immediately
-      // setMicPermission('granted'); // This line is removed
-      return true;
-    } catch (error) {
-      console.error('Microphone permission denied:', error);
-      // setMicPermission('denied'); // This line is removed
-      toast({
-        title: "Microphone access required",
-        description: "Please allow microphone access to record audio",
-        variant: "destructive",
-      });
-      return false;
-    }
-  };
-
-  const startRecording = async () => {
-    if (!sessionId) return;
-
-    const hasPermission = await requestMicrophonePermission();
-    if (!hasPermission) return;
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      
-      mediaRecorderRef.current = new MediaRecorder(stream);
-      audioChunksRef.current = [];
-
-      mediaRecorderRef.current.ondataavailable = (event) => {
-        audioChunksRef.current.push(event.data);
-      };
-
-      mediaRecorderRef.current.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
-        await uploadAudio(audioBlob);
-        
-        // Stop all tracks
-        stream.getTracks().forEach(track => track.stop());
-      };
-
-      mediaRecorderRef.current.start();
-      setIsRecording(true);
-      setRecordingDuration(0);
-
-      // Start timer
-      timerRef.current = setInterval(() => {
-        setRecordingDuration(prev => prev + 1);
-      }, 1000);
-
-      toast({
-        title: "Recording started",
-        description: "Recording patient consultation...",
-      });
-    } catch (error: any) {
-      console.error('Failed to start recording:', error);
-      toast({
-        title: "Recording failed",
-        description: error.message || "Please try again",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-
-      toast({
-        title: "Recording stopped",
-        description: "Processing audio and starting transcription...",
-      });
-    }
-  };
-
-  const uploadAudio = async (audioBlob: Blob) => {
-    if (!sessionId) return;
-
-    try {
-      setIsUploading(true);
-      
-      // Convert blob to file
-      const audioFile = new File([audioBlob], `session_${sessionId}_${Date.now()}.wav`, {
-        type: 'audio/wav'
-      });
-
-      console.log('SessionPage: Uploading audio file:', audioFile.name);
-      
-      const response = await apiClient.uploadAudio(sessionId, audioFile);
-      console.log('SessionPage: Upload response:', response);
-
-      if (response.status) {
-        toast({
-          title: "Audio uploaded successfully",
-          description: "Transcription in progress...",
-        });
-
-        // Update session with new audio file path
-        if (currentSession) {
-          setCurrentSession({
-            ...currentSession,
-            audio_file_path: response.data.s3_url,
-            status: 'transcribing' as const,
-            deepgram_request_id: response.data.deepgram_request_id
-          });
-        }
-
-        setTranscriptionStatus('processing');
-      } else {
-        throw new Error(response.message || 'Upload failed');
-      }
-    } catch (error: any) {
-      console.error('Failed to upload audio:', error);
-      toast({
-        title: "Upload failed",
-        description: error.message || "Please try again",
-        variant: "destructive",
-      });
-    } finally {
-      setIsUploading(false);
     }
   };
 
@@ -391,31 +243,57 @@ const SessionPage = () => {
   };
 
   const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    if (isNaN(seconds) || seconds === 0) return "00:00";
+    
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+    
+    return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
   };
 
-  const handleAudioPlay = () => {
+  const handleAudioPlay = async () => {
     if (audioRef.current) {
-      if (isPlaying) {
-        audioRef.current.pause();
-      } else {
-        audioRef.current.play();
+      try {
+        if (isPlaying) {
+          audioRef.current.pause();
+          setIsPlaying(false);
+        } else {
+          // Add a small delay for smoother transition
+          await new Promise(resolve => setTimeout(resolve, 50));
+          await audioRef.current.play();
+          setIsPlaying(true);
+        }
+      } catch (error) {
+        console.error('Audio playback error:', error);
+        setAudioError('Failed to play audio');
+        toast({
+          title: "Audio playback failed",
+          description: "Please check if the audio file is available",
+          variant: "destructive",
+        });
       }
-      setIsPlaying(!isPlaying);
     }
   };
 
   const handleAudioTimeUpdate = () => {
     if (audioRef.current) {
-      setAudioProgress(audioRef.current.currentTime);
+      // Only update progress every 100ms for smoother experience
+      const currentTime = audioRef.current.currentTime;
+      const duration = audioRef.current.duration;
+      
+      if (!isNaN(currentTime) && !isNaN(duration)) {
+        setAudioProgress(currentTime);
+        setAudioDuration(duration);
+      }
     }
   };
 
   const handleAudioLoadedMetadata = () => {
     if (audioRef.current) {
       setAudioDuration(audioRef.current.duration);
+      setAudioError(null);
+      setIsAudioLoading(false);
+      console.log('Audio loaded successfully, duration:', audioRef.current.duration);
     }
   };
 
@@ -424,9 +302,50 @@ const SessionPage = () => {
     setAudioProgress(0);
   };
 
+  const handleAudioError = (e: any) => {
+    console.error('Audio error:', e);
+    const error = e.target?.error;
+    let errorMessage = 'Failed to load audio file';
+    
+    if (error) {
+      switch (error.code) {
+        case MediaError.MEDIA_ERR_NETWORK:
+          errorMessage = 'Network error loading audio file';
+          break;
+        case MediaError.MEDIA_ERR_DECODE:
+          errorMessage = 'Audio file format not supported';
+          break;
+        case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+          errorMessage = 'Audio file not supported';
+          break;
+        default:
+          errorMessage = 'Failed to load audio file';
+      }
+    } else {
+      // Check if it's a CORS issue
+      const audioSrc = currentSession?.audio_file_path;
+      if (audioSrc && audioSrc.includes('s3.amazonaws.com')) {
+        errorMessage = 'CORS issue: S3 bucket needs CORS configuration. Please contact support.';
+      }
+    }
+    
+    // Only set error if we actually have an audio file path
+    if (currentSession?.audio_file_path) {
+      setAudioError(errorMessage);
+      console.log('Audio error details:', {
+        errorCode: error?.code,
+        errorMessage: errorMessage,
+        audioSrc: currentSession.audio_file_path
+      });
+    }
+    setIsPlaying(false);
+    setAudioProgress(0);
+    setAudioDuration(0);
+  };
+
   const getTranscriptionStatusText = () => {
-    switch (transcriptionStatus) {
-      case 'processing':
+    switch (currentSession?.status) {
+      case 'transcribing':
         return 'Transcription in progress...';
       case 'completed':
         return 'Transcription completed';
@@ -434,6 +353,25 @@ const SessionPage = () => {
         return 'Transcription failed';
       default:
         return 'No transcription available';
+    }
+  };
+
+  const getStatusDisplay = (status: string) => {
+    switch (status) {
+      case 'active':
+        return 'Active';
+      case 'completed':
+        return 'Completed';
+      case 'archived':
+        return 'Archived';
+      case 'transcribing':
+        return 'Transcribing';
+      case 'failed':
+        return 'Failed';
+      case 'recording':
+        return 'Recording';
+      default:
+        return status.charAt(0).toUpperCase() + status.slice(1);
     }
   };
 
@@ -481,12 +419,12 @@ const SessionPage = () => {
         <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
           <CardTitle className="flex items-center space-x-2">
             <User className="w-5 h-5" />
-            <span>{currentSession.patient_name}</span>
+            <span>Patient: {currentSession.patient?.name || currentSession.patient_name || 'Unknown Patient'}</span>
           </CardTitle>
           <CardDescription className="text-orange-100">
-            Session Details
+            Session ID: {currentSession.id}
           </CardDescription>
-        </CardHeader>
+          </CardHeader>
         <CardContent className="p-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="flex items-center space-x-2">
@@ -501,78 +439,23 @@ const SessionPage = () => {
                 <span className="text-sm text-gray-600">
                   Duration: {currentSession.audio_duration}
                 </span>
-              </div>
+            </div>
             )}
             <div className="flex items-center space-x-2">
               <FileText className="w-4 h-4 text-orange-500" />
               <span className="text-sm text-gray-600">
-                Status: {currentSession.status}
+                Status: {getStatusDisplay(currentSession.status)}
               </span>
             </div>
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          </CardContent>
+        </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Audio Section */}
         <div className="space-y-6">
-          {/* Audio Recording Card */}
-          <Card className="border-0 shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
-              <CardTitle className="flex items-center space-x-2">
-                <Mic className="w-5 h-5" />
-                <span>Audio Recording</span>
-              </CardTitle>
-              <CardDescription className="text-orange-100">
-                Record patient consultation audio
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              {isRecording ? (
-                <div className="text-center py-8">
-                  <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <div className="w-8 h-8 bg-red-500 rounded-full animate-pulse"></div>
-                  </div>
-                  <p className="text-gray-600">Recording in progress...</p>
-                  <p className="text-sm text-gray-500 mt-2">
-                    Duration: {formatDuration(recordingDuration)}
-                  </p>
-                  <Button
-                    onClick={stopRecording}
-                    className="mt-4 bg-red-500 hover:bg-red-600"
-                  >
-                    <Square className="w-4 h-4 mr-2" />
-                    Stop Recording
-                  </Button>
-                </div>
-              ) : (
-                <div className="text-center py-8">
-                  <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Mic className="w-8 h-8 text-gray-400" />
-                  </div>
-                  <p className="text-gray-600">
-                    {isUploading ? "Uploading audio..." : "Ready to record"}
-                  </p>
-                  {isUploading && (
-                    <div className="mt-4">
-                      <Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" />
-                    </div>
-                  )}
-                  <Button
-                    onClick={startRecording}
-                    disabled={isUploading || currentSession.status === 'completed'}
-                    className="mt-4 bg-gradient-to-r from-orange-400 to-orange-500 hover:from-orange-500 hover:to-orange-600"
-                  >
-                    <Mic className="w-4 h-4 mr-2" />
-                    {isUploading ? "Uploading..." : "Start Recording"}
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
           {/* Audio Playback Card */}
-          {currentSession.audio_file_path && (
+          {currentSession.audio_file_path ? (
             <Card className="border-0 shadow-lg">
               <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
                 <CardTitle className="flex items-center space-x-2">
@@ -582,7 +465,7 @@ const SessionPage = () => {
                 <CardDescription className="text-orange-100">
                   Listen to the recorded consultation
                 </CardDescription>
-              </CardHeader>
+          </CardHeader>
               <CardContent className="p-6 space-y-4">
                 <audio
                   ref={audioRef}
@@ -590,39 +473,80 @@ const SessionPage = () => {
                   onTimeUpdate={handleAudioTimeUpdate}
                   onLoadedMetadata={handleAudioLoadedMetadata}
                   onEnded={handleAudioEnded}
+                  onError={handleAudioError}
+                  onCanPlay={() => setAudioError(null)}
+                  onLoadStart={() => setIsAudioLoading(true)}
+                  preload="metadata"
+                  crossOrigin="anonymous"
                   className="hidden"
                 />
                 
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Button
-                      onClick={handleAudioPlay}
-                      className="bg-gradient-to-r from-orange-400 to-orange-500 hover:from-orange-500 hover:to-orange-600"
-                    >
-                      {isPlaying ? (
-                        <>
-                          <Pause className="w-4 h-4 mr-2" />
-                          Pause
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-4 h-4 mr-2" />
-                          Play
-                        </>
-                      )}
-                    </Button>
-                    <span className="text-sm text-gray-600">
-                      {formatDuration(audioProgress)} / {formatDuration(audioDuration)}
-                    </span>
-                  </div>
-                  
-                  <div className="w-full bg-gray-200 rounded-full h-2">
-                    <div 
-                      className="bg-orange-400 h-2 rounded-full transition-all duration-300"
-                      style={{ width: `${audioDuration > 0 ? (audioProgress / audioDuration) * 100 : 0}%` }}
-                    ></div>
-                  </div>
+                  {audioError ? (
+                    <div className="text-center py-4">
+                      <p className="text-red-600 text-sm">{audioError}</p>
+                      <p className="text-gray-500 text-xs mt-1">Audio file may not be available</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <Button
+                          onClick={handleAudioPlay}
+                          disabled={audioError !== null || isAudioLoading}
+                          className="bg-gradient-to-r from-orange-400 to-orange-500 hover:from-orange-500 hover:to-orange-600 disabled:opacity-50 transition-all duration-200 ease-in-out transform hover:scale-105 active:scale-95"
+                        >
+                          {isAudioLoading ? (
+                            <>
+                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              Loading...
+                            </>
+                          ) : isPlaying ? (
+                            <>
+                              <Pause className="w-4 h-4 mr-2" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-4 h-4 mr-2" />
+                              Play
+                            </>
+                          )}
+                        </Button>
+                        <span className="text-sm text-gray-600 font-mono">
+                          {formatDuration(audioProgress)} / {formatDuration(audioDuration)}
+                        </span>
+                      </div>
+                      
+                      <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+                        <div 
+                          className="bg-gradient-to-r from-orange-400 to-orange-500 h-2 rounded-full transition-all duration-200 ease-out"
+                          style={{ 
+                            width: `${audioDuration > 0 ? (audioProgress / audioDuration) * 100 : 0}%`,
+                            minWidth: '0%'
+                          }}
+                        ></div>
+                      </div>
+                    </>
+                  )}
                 </div>
+          </CardContent>
+        </Card>
+          ) : (
+            <Card className="border-0 shadow-lg">
+              <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
+                <CardTitle className="flex items-center space-x-2">
+                  <Volume2 className="w-5 h-5" />
+                  <span>Audio Recording</span>
+                </CardTitle>
+                <CardDescription className="text-orange-100">
+                  Session recording status
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-6">
+                <div className="text-center py-4">
+                  <p className="text-gray-600 text-sm">No audio recording available for this session</p>
+                  <p className="text-gray-500 text-xs mt-1">Audio will appear here once recorded</p>
+      </div>
               </CardContent>
             </Card>
           )}
@@ -638,26 +562,26 @@ const SessionPage = () => {
                 <CardDescription className="text-orange-100">
                   AI-generated transcription of the consultation
                 </CardDescription>
-              </CardHeader>
+        </CardHeader>
               <CardContent className="p-6">
                 <div className="max-h-64 overflow-y-auto">
                   <p className="text-sm text-gray-700 leading-relaxed">
                     {currentSession.transcript}
                   </p>
-                </div>
-              </CardContent>
-            </Card>
+          </div>
+        </CardContent>
+      </Card>
           )}
 
           {/* Transcription Status Card */}
-          {transcriptionStatus === 'processing' && (
+          {currentSession?.status === 'transcribing' && (
             <Card className="border-0 shadow-lg">
               <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
                 <CardTitle className="flex items-center space-x-2">
                   <Loader2 className="w-5 h-5 animate-spin" />
                   <span>Transcription Status</span>
                 </CardTitle>
-              </CardHeader>
+        </CardHeader>
               <CardContent className="p-6">
                 <div className="text-center">
                   <Loader2 className="w-8 h-8 animate-spin text-orange-500 mx-auto mb-2" />
@@ -681,7 +605,7 @@ const SessionPage = () => {
                   variant="outline"
                   size="sm"
                   onClick={() => setIsEditing(!isEditing)}
-                  className="border-white text-white hover:bg-white hover:text-orange-500"
+                  className="border-white text-white hover:bg-white hover:text-orange-500 bg-white/10"
                 >
                   <Edit className="w-4 h-4 mr-2" />
                   {isEditing ? "Done" : "Edit"}
@@ -691,7 +615,7 @@ const SessionPage = () => {
                   size="sm"
                   onClick={regenerateSOAPNote}
                   disabled={isGenerating}
-                  className="border-white text-white hover:bg-white hover:text-orange-500"
+                  className="border-white text-white hover:bg-white hover:text-orange-500 bg-white/10"
                 >
                   {isGenerating ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -722,7 +646,7 @@ const SessionPage = () => {
                   className="min-h-[100px] border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                   disabled={!isEditing}
                 />
-              </div>
+            </div>
 
               {/* Objective */}
               <div className="space-y-2">
@@ -756,7 +680,7 @@ const SessionPage = () => {
                   className="min-h-[100px] border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                   disabled={!isEditing}
                 />
-              </div>
+            </div>
 
               {/* Plan */}
               <div className="space-y-2">
@@ -802,7 +726,7 @@ const SessionPage = () => {
                 onChange={(e) => setDoctorEmail(e.target.value)}
                 className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
               />
-            </div>
+              </div>
             <div className="space-y-2">
               <Label htmlFor="patientEmail" className="text-gray-700 font-medium">Patient Email (for summary)</Label>
               <Input

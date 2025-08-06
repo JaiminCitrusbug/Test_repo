@@ -73,8 +73,9 @@ const SessionsListPage = () => {
   };
 
   const filteredSessions = sessions.filter(session => {
-    const matchesSearch = session.patient_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         formatDate(session.created_at).includes(searchTerm);
+        const patientName = session.patient?.name || session.patient_name || 'Unknown Patient';
+    const matchesSearch = patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      formatDate(session.created_at).includes(searchTerm);
     const matchesStatus = filterStatus === "all" || session.status === filterStatus;
     return matchesSearch && matchesStatus;
   });
@@ -194,7 +195,7 @@ const SessionsListPage = () => {
                     </div>
                     <div>
                       <CardTitle className="text-lg text-gray-900 group-hover:text-orange-500 transition-colors">
-                        {session.patient_name}
+                        {session.patient?.name || session.patient_name || 'Unknown Patient'}
                       </CardTitle>
                       <CardDescription className="text-sm text-gray-500">
                         {user?.name || 'Doctor'}

@@ -16,18 +16,39 @@ export interface Doctor {
 export interface Session {
   id: string;
   doctor_id: string;
-  patient_name: string;
+  patient_id: string;
+  patient_name?: string;
   patient_email?: string;
   session_title?: string;
-  status: 'active' | 'completed' | 'archived' | 'transcribing' | 'failed';
-  audio_file_path?: string;
-  audio_duration?: string;
-  transcript?: string;
-  transcription_file_url?: string;
-  deepgram_request_id?: string;
-  soap_note?: SOAPNote;
+  title?: string;
+  status: 'active' | 'completed' | 'archived' | 'transcribing' | 'failed' | 'recording';
+  audio_file_path?: string | null;
+  audio_duration?: string | null;
+  transcript?: string | null;
+  transcription_file_url?: string | null;
+  deepgram_request_id?: string | null;
+  soap_note?: SOAPNote | null;
+  started_at?: string;
+  completed_at?: string | null;
   created_at: string;
   updated_at: string;
+  patient?: {
+  id: string;
+    name: string;
+    email: string;
+  created_at: string;
+  updated_at: string;
+  };
+  doctor?: {
+  id: string;
+    email: string;
+    name: string;
+    password_hash: string;
+    is_verified: boolean;
+    is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  };
 }
 
 export interface SOAPNote {
@@ -301,7 +322,7 @@ class ApiClient {
       method: 'POST',
     });
     
-    this.clearAccessToken();
+        this.clearAccessToken();
     return response;
   }
 
@@ -324,6 +345,14 @@ class ApiClient {
 
   async getSession(sessionId: string): Promise<ApiResponse<Session>> {
     return this.request<Session>(`/sessions/${sessionId}`);
+  }
+
+  async getSessionAudio(sessionId: string): Promise<ApiResponse<{ audio_url: string }>> {
+    return this.request<{ audio_url: string }>(`/sessions/${sessionId}/audio`);
+  }
+
+  async getSessionTranscription(sessionId: string): Promise<ApiResponse<{ transcription_url: string }>> {
+    return this.request<{ transcription_url: string }>(`/sessions/${sessionId}/transcription`);
   }
 
   async listSessions(page: number = 1, perPage: number = 10): Promise<PaginatedResponse<Session>> {
