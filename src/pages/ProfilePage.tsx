@@ -26,7 +26,6 @@ const ProfilePage = () => {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
-    specialization: "Cardiologist",
     phone: "",
     license: "",
     experience: ""
@@ -37,7 +36,6 @@ const ProfilePage = () => {
       setFormData({
         name: user.name || "",
         email: user.email || "",
-        specialization: "Cardiologist",
         phone: "",
         license: "",
         experience: ""
@@ -72,7 +70,6 @@ const ProfilePage = () => {
     setFormData({
       name: user?.name || "",
       email: user?.email || "",
-      specialization: "Cardiologist",
       phone: "",
       license: "",
       experience: ""
@@ -161,16 +158,6 @@ const ProfilePage = () => {
                       type="email"
                       value={formData.email}
                       onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-                      disabled={!isEditing}
-                      className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="specialization" className="text-gray-700 font-medium">Specialization</Label>
-                    <Input
-                      id="specialization"
-                      value={formData.specialization}
-                      onChange={(e) => setFormData(prev => ({ ...prev, specialization: e.target.value }))}
                       disabled={!isEditing}
                       className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                     />
@@ -270,7 +257,6 @@ const ProfilePage = () => {
                     <User className="w-10 h-10 text-white" />
                   </div>
                   <h3 className="text-lg font-semibold text-gray-900">{user?.name || 'Dr. Alex'}</h3>
-                  <p className="text-gray-500">Cardiologist</p>
                 </div>
                 <div className="space-y-4">
                   <div className="flex items-center space-x-3">

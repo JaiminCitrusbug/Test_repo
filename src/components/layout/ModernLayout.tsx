@@ -138,7 +138,6 @@ const ModernLayout: React.FC<ModernLayoutProps> = ({
                     </div>
                     <div className="text-left">
                       <p className="font-medium text-gray-900">{user?.name || 'Dr. Alex'}</p>
-                      <p className="text-gray-500 text-sm">Cardiologist</p>
                     </div>
                     <ChevronDown className="w-4 h-4 text-gray-500" />
                   </Button>

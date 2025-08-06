@@ -36,7 +36,7 @@ const SignupPage = () => {
     }
 
     try {
-      await signup(name, email, password, confirmPassword);
+      await signup(email, name, password, confirmPassword);
       toast({
         title: "Account created successfully",
         description: "Welcome to Medical SOAP Notes",

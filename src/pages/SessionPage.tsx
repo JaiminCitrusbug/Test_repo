@@ -23,7 +23,9 @@ import {
   Pause,
   Volume2,
   Mic,
-  Square
+  Square,
+  Copy,
+  Check
 } from "lucide-react";
 
 interface SOAPNoteData {
@@ -56,9 +58,12 @@ const SessionPage = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+  const [copiedText, setCopiedText] = useState<string | null>(null);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recordingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const finalDurationRef = useRef<number>(0);
+  const recordingStartTimeRef = useRef<number>(0);
   const navigate = useNavigate();
   const { toast } = useToast();
   
@@ -90,14 +95,29 @@ const SessionPage = () => {
     // Reset audio state when session changes
     setAudioError(null);
     setAudioProgress(0);
-    setAudioDuration(0);
+    // Set audio duration from session data if available
+    if (currentSession?.audio_duration) {
+      const sessionDuration = parseFloat(currentSession.audio_duration);
+      if (sessionDuration > 0) {
+        setAudioDuration(sessionDuration);
+      } else {
+        setAudioDuration(0);
+      }
+    } else {
+      setAudioDuration(0);
+    }
     setIsPlaying(false);
     setIsAudioLoading(false);
-    setIsRecording(false);
-    setRecordingDuration(0);
-    if (recordingIntervalRef.current) {
-      clearInterval(recordingIntervalRef.current);
-      recordingIntervalRef.current = null;
+    // Don't reset recording state when session changes - only reset if not currently recording
+    if (!isRecording) {
+      setIsRecording(false);
+      setRecordingDuration(0);
+      finalDurationRef.current = 0;
+      recordingStartTimeRef.current = 0;
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current);
+        recordingIntervalRef.current = null;
+      }
     }
   }, [currentSession]);
 
@@ -106,11 +126,16 @@ const SessionPage = () => {
     return () => {
       if (recordingIntervalRef.current) {
         clearInterval(recordingIntervalRef.current);
+        recordingIntervalRef.current = null;
       }
       if (mediaRecorder && mediaRecorder.state === 'recording') {
         mediaRecorder.stop();
         mediaRecorder.stream.getTracks().forEach(track => track.stop());
       }
+      // Reset recording state
+      setRecordingDuration(0);
+      finalDurationRef.current = 0;
+      recordingStartTimeRef.current = 0;
     };
   }, [mediaRecorder]);
 
@@ -139,7 +164,22 @@ const SessionPage = () => {
     } else {
       console.log('No audio file path available for session');
     }
-  }, [currentSession?.audio_file_path]);
+    
+    // Debug audio duration from session
+    if (currentSession?.audio_duration) {
+      const sessionDuration = parseFloat(currentSession.audio_duration);
+      console.log('Session audio duration:', sessionDuration, 'type:', typeof sessionDuration);
+    } else {
+      console.log('No audio duration in session data');
+    }
+  }, [currentSession?.audio_file_path, currentSession?.audio_duration]);
+
+  // Debug recording duration changes
+  useEffect(() => {
+    if (isRecording) {
+      console.log('Recording duration updated:', recordingDuration);
+    }
+  }, [recordingDuration, isRecording]);
 
   const loadSession = async () => {
     if (!sessionId) return;
@@ -174,17 +214,24 @@ const SessionPage = () => {
       setIsGenerating(true);
       const response = await apiClient.regenerateSOAPNote(sessionId);
 
+      console.log('Regenerate SOAP note response:', response);
+
       if (response.status) {
+        // Handle the nested soap_note structure from the API response
+        const soapNoteData = response.data.soap_note;
+        
+        console.log('SOAP note data:', soapNoteData);
+        
         setSoapNote({
-          subjective: response.data.subjective || "",
-          objective: response.data.objective || "",
-          assessment: response.data.assessment || "",
-          plan: response.data.plan || ""
+          subjective: soapNoteData.subjective || "",
+          objective: soapNoteData.objective || "",
+          assessment: soapNoteData.assessment || "",
+          plan: soapNoteData.plan || ""
         });
 
         toast({
           title: "SOAP note regenerated",
-          description: "All sections have been updated",
+          description: "All sections have been updated with new content",
         });
       }
     } catch (error: any) {
@@ -241,12 +288,54 @@ const SessionPage = () => {
   };
 
   const formatDuration = (seconds: number) => {
-    if (isNaN(seconds) || seconds === 0) return "00:00";
+    if (isNaN(seconds) || seconds < 0) return "00:00";
     
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = Math.floor(seconds % 60);
     
     return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
+  };
+
+  const copyToClipboard = async (text: string, type: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedText(type);
+      toast({
+        title: "Copied to clipboard",
+        description: `${type} has been copied successfully`,
+      });
+      setTimeout(() => setCopiedText(null), 2000);
+    } catch (error) {
+      toast({
+        title: "Copy failed",
+        description: "Failed to copy to clipboard",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const formatTranscript = (transcript: string) => {
+    if (!transcript) return "";
+    
+    // Split by lines and format each speaker entry
+    const lines = transcript.split('\n').filter(line => line.trim());
+    return lines.map(line => {
+      // Look for speaker pattern (Speaker X: timestamp)
+      const speakerMatch = line.match(/^(Speaker \d+):\s*(\d{2}:\d{2})\s*(.*)/);
+      if (speakerMatch) {
+        const [, speaker, timestamp, text] = speakerMatch;
+        return `${speaker} (${timestamp}): ${text}`;
+      }
+      
+      // Also handle patterns like "Speaker 0 00:00 But then, like, a drain..."
+      const altSpeakerMatch = line.match(/^(Speaker \d+)\s+(\d{2}:\d{2})\s+(.*)/);
+      if (altSpeakerMatch) {
+        const [, speaker, timestamp, text] = altSpeakerMatch;
+        return `${speaker} (${timestamp}): ${text}`;
+      }
+      
+      return line;
+    }).join('\n');
   };
 
   const handleAudioPlay = async () => {
@@ -275,23 +364,31 @@ const SessionPage = () => {
 
   const handleAudioTimeUpdate = () => {
     if (audioRef.current) {
-      // Only update progress every 100ms for smoother experience
+      // Only update progress, don't override session duration
       const currentTime = audioRef.current.currentTime;
-      const duration = audioRef.current.duration;
       
-      if (!isNaN(currentTime) && !isNaN(duration)) {
+      if (!isNaN(currentTime)) {
         setAudioProgress(currentTime);
-        setAudioDuration(duration);
       }
     }
   };
 
   const handleAudioLoadedMetadata = () => {
     if (audioRef.current) {
-      setAudioDuration(audioRef.current.duration);
+      // Use session's audio duration if available, otherwise use the loaded duration
+      const sessionDuration = currentSession?.audio_duration ? parseFloat(currentSession.audio_duration) : null;
+      const loadedDuration = audioRef.current.duration;
+      
+      // Only set duration if session has a valid duration, otherwise keep it as 0
+      if (sessionDuration && sessionDuration > 0) {
+        setAudioDuration(sessionDuration);
+      } else {
+        setAudioDuration(0);
+      }
+      
       setAudioError(null);
       setIsAudioLoading(false);
-      console.log('Audio loaded successfully, duration:', audioRef.current.duration);
+      console.log('Audio loaded successfully, session duration:', sessionDuration, 'loaded duration:', loadedDuration);
     }
   };
 
@@ -347,6 +444,13 @@ const SessionPage = () => {
       const recorder = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       
+      // Store the start time for accurate duration calculation
+      const startTime = Date.now();
+      recordingStartTimeRef.current = startTime; // Set the ref for accurate duration
+      
+      console.log('Recording started at:', startTime);
+      console.log('Recording start time ref set to:', recordingStartTimeRef.current);
+      
       recorder.ondataavailable = (event) => {
         chunks.push(event.data);
       };
@@ -354,10 +458,26 @@ const SessionPage = () => {
       recorder.onstop = async () => {
         const audioBlob = new Blob(chunks, { type: 'audio/wav' });
         
-        // Upload the new audio
+        // Calculate accurate duration using stored start time
+        const endTime = Date.now();
+        const startTime = recordingStartTimeRef.current;
+        const accurateDuration = Math.floor((endTime - startTime) / 1000); // Convert to seconds
+        
+        // Use the most accurate duration available
+        const finalDuration = Math.max(accurateDuration, recordingDuration, finalDurationRef.current);
+        
+        console.log('Recording stopped, accurate duration:', accurateDuration);
+        console.log('Recording duration state:', recordingDuration);
+        console.log('Final duration ref:', finalDurationRef.current);
+        console.log('Final duration to send:', finalDuration);
+        console.log('Start time:', startTime);
+        console.log('End time:', endTime);
+        console.log('Duration in seconds:', accurateDuration);
+        
+        // Upload the new audio with accurate duration
         try {
           const audioFile = new File([audioBlob], 'recording.wav', { type: 'audio/wav' });
-          const response = await apiClient.uploadAudio(sessionId!, audioFile);
+          const response = await apiClient.uploadAudio(sessionId!, audioFile, { duration: finalDuration });
           if (response.status) {
             toast({
               title: "Recording uploaded",
@@ -372,6 +492,11 @@ const SessionPage = () => {
             description: "Failed to upload recording. Please try again.",
             variant: "destructive",
           });
+        } finally {
+          // Reset recording state after upload attempt
+          setRecordingDuration(0);
+          finalDurationRef.current = 0;
+          recordingStartTimeRef.current = 0;
         }
       };
       
@@ -379,11 +504,38 @@ const SessionPage = () => {
       setMediaRecorder(recorder);
       setIsRecording(true);
       setRecordingDuration(0);
+      finalDurationRef.current = 0; // Reset the ref as well
       
-      // Start recording timer
+      // Start the timer immediately
+      const startTimer = () => {
+        const currentTime = Date.now();
+        const startTime = recordingStartTimeRef.current;
+        const elapsedSeconds = Math.floor((currentTime - startTime) / 1000);
+        
+        if (elapsedSeconds >= 0) {
+          setRecordingDuration(elapsedSeconds);
+          finalDurationRef.current = elapsedSeconds;
+        }
+      };
+      
+      // Call timer function immediately and then set interval
+      startTimer();
+      
+      // Start recording timer with proper interval
       recordingIntervalRef.current = setInterval(() => {
-        setRecordingDuration(prev => prev + 1);
-      }, 1000);
+        const currentTime = Date.now();
+        const startTime = recordingStartTimeRef.current;
+        const elapsedSeconds = Math.floor((currentTime - startTime) / 1000);
+        
+        console.log('Timer update - elapsed seconds:', elapsedSeconds);
+        console.log('Current time:', currentTime);
+        console.log('Start time:', startTime);
+        
+        if (elapsedSeconds >= 0) {
+          setRecordingDuration(elapsedSeconds);
+          finalDurationRef.current = elapsedSeconds;
+        }
+      }, 1000); // Update every 1 second for accurate display
       
       toast({
         title: "Recording started",
@@ -401,14 +553,23 @@ const SessionPage = () => {
 
   const stopRecording = () => {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
+      console.log('Stopping recording, current duration:', recordingDuration);
+      console.log('Final duration ref:', finalDurationRef.current);
+      
+      // Stop the timer first
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current);
+        recordingIntervalRef.current = null;
+        console.log('Timer interval cleared');
+      }
+      
+      // Stop the media recorder
       mediaRecorder.stop();
       mediaRecorder.stream.getTracks().forEach(track => track.stop());
       setIsRecording(false);
       
-      if (recordingIntervalRef.current) {
-        clearInterval(recordingIntervalRef.current);
-        recordingIntervalRef.current = null;
-      }
+      // Don't reset duration immediately - let the onstop handler use it
+      // The duration will be reset after the upload is complete
       
       toast({
         title: "Recording stopped",
@@ -495,10 +656,7 @@ const SessionPage = () => {
             <User className="w-5 h-5" />
             <span>Patient: {currentSession.patient?.name || currentSession.patient_name || 'Unknown Patient'}</span>
           </CardTitle>
-          <CardDescription className="text-orange-100">
-            Session ID: {currentSession.id}
-          </CardDescription>
-          </CardHeader>
+        </CardHeader>
         <CardContent className="p-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="flex items-center space-x-2">
@@ -511,9 +669,9 @@ const SessionPage = () => {
               <div className="flex items-center space-x-2">
                 <Clock className="w-4 h-4 text-orange-500" />
                 <span className="text-sm text-gray-600">
-                  Duration: {currentSession.audio_duration}
+                  Duration: {formatDuration(parseFloat(currentSession.audio_duration) || 0)}
                 </span>
-            </div>
+              </div>
             )}
             <div className="flex items-center space-x-2">
               <FileText className="w-4 h-4 text-orange-500" />
@@ -611,22 +769,22 @@ const SessionPage = () => {
             {/* Continue Recording Card - Only show for recording status when no audio exists */}
             {currentSession.status === 'recording' && !currentSession.audio_file_path && (
               <Card className="border-0 shadow-lg">
-                <CardHeader className="bg-gradient-to-r from-purple-400 to-purple-500 text-white">
+                <CardHeader className="bg-gradient-to-r from-blue-100 to-blue-200 text-blue-800">
                   <CardTitle className="flex items-center space-x-2">
                     <Mic className="w-5 h-5" />
                     <span>Start Recording</span>
                   </CardTitle>
-                  <CardDescription className="text-purple-100">
+                  <CardDescription className="text-blue-600">
                     Begin recording your consultation
                   </CardDescription>
-          </CardHeader>
+                </CardHeader>
                 <CardContent className="p-6">
                   <div className="space-y-4">
                     {isRecording ? (
                       <div className="text-center">
                         <div className="flex items-center justify-center space-x-4 mb-4">
                           <div className="w-4 h-4 bg-red-500 rounded-full animate-pulse"></div>
-                          <span className="text-lg font-mono text-red-600">
+                          <span className="text-lg font-mono text-red-600 font-bold animate-pulse">
                             {formatDuration(recordingDuration)}
                           </span>
                         </div>
@@ -636,18 +794,18 @@ const SessionPage = () => {
                         >
                           <Square className="w-4 h-4 mr-2" />
                           Stop Recording
-            </Button>
+                        </Button>
                       </div>
                     ) : (
                       <div className="text-center">
                         <p className="text-gray-600 mb-4">Click the button below to start recording</p>
                         <Button
                           onClick={startRecording}
-                          className="bg-gradient-to-r from-purple-400 to-purple-500 hover:from-purple-500 hover:to-purple-600"
+                          className="bg-gradient-to-r from-blue-100 to-blue-200 hover:from-blue-200 hover:to-blue-300 text-blue-800 border border-blue-300"
                         >
                           <Mic className="w-4 h-4 mr-2" />
                           Start Recording
-            </Button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -658,12 +816,12 @@ const SessionPage = () => {
             {/* Continue Recording Card - Only show for recording status when audio exists */}
             {currentSession.status === 'recording' && currentSession.audio_file_path && (
               <Card className="border-0 shadow-lg">
-                <CardHeader className="bg-gradient-to-r from-purple-400 to-purple-500 text-white">
+                <CardHeader className="bg-gradient-to-r from-blue-100 to-blue-200 text-blue-800">
                   <CardTitle className="flex items-center space-x-2">
                     <Mic className="w-5 h-5" />
                     <span>Continue Recording</span>
                   </CardTitle>
-                  <CardDescription className="text-purple-100">
+                  <CardDescription className="text-blue-600">
                     Continue recording your consultation
                   </CardDescription>
                 </CardHeader>
@@ -673,7 +831,7 @@ const SessionPage = () => {
                       <div className="text-center">
                         <div className="flex items-center justify-center space-x-4 mb-4">
                           <div className="w-4 h-4 bg-red-500 rounded-full animate-pulse"></div>
-                          <span className="text-lg font-mono text-red-600">
+                          <span className="text-lg font-mono text-red-600 font-bold animate-pulse">
                             {formatDuration(recordingDuration)}
                           </span>
                         </div>
@@ -683,45 +841,59 @@ const SessionPage = () => {
                         >
                           <Square className="w-4 h-4 mr-2" />
                           Stop Recording
-            </Button>
+                        </Button>
                       </div>
                     ) : (
                       <div className="text-center">
                         <p className="text-gray-600 mb-4">Click the button below to continue recording</p>
                         <Button
                           onClick={startRecording}
-                          className="bg-gradient-to-r from-purple-400 to-purple-500 hover:from-purple-500 hover:to-purple-600"
+                          className="bg-gradient-to-r from-blue-100 to-blue-200 hover:from-blue-200 hover:to-blue-300 text-blue-800 border border-blue-300"
                         >
                           <Mic className="w-4 h-4 mr-2" />
                           Start Recording
-            </Button>
+                        </Button>
                       </div>
                     )}
                   </div>
-          </CardContent>
-        </Card>
+                </CardContent>
+              </Card>
             )}
 
             {/* Transcription Card - Only show for non-recording status */}
             {currentSession.transcript && currentSession.status !== 'recording' && (
               <Card className="border-0 shadow-lg">
                 <CardHeader className="bg-gradient-to-r from-orange-400 to-orange-500 text-white">
-                  <CardTitle className="flex items-center space-x-2">
-                    <FileText className="w-5 h-5" />
-                    <span>Transcription</span>
+                  <CardTitle className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <FileText className="w-5 h-5" />
+                      <span>Transcription</span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyToClipboard(formatTranscript(currentSession.transcript || ""), "transcript")}
+                      className="border-white text-white hover:bg-white hover:text-orange-500 bg-white/10"
+                    >
+                      {copiedText === "transcript" ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </Button>
                   </CardTitle>
                   <CardDescription className="text-orange-100">
                     AI-generated transcription of the consultation
                   </CardDescription>
-        </CardHeader>
+                </CardHeader>
                 <CardContent className="p-6">
                   <div className="max-h-64 overflow-y-auto">
-                    <p className="text-sm text-gray-700 leading-relaxed">
-                      {currentSession.transcript}
-                    </p>
-          </div>
-        </CardContent>
-      </Card>
+                    <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                      {formatTranscript(currentSession.transcript)}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
             )}
 
             {/* Transcription Status Card - Only show for non-recording status */}
@@ -751,7 +923,7 @@ const SessionPage = () => {
                   <div className="flex items-center space-x-2">
                     <FileText className="w-5 h-5" />
                     <span>SOAP Note</span>
-              </div>
+                  </div>
                   <div className="flex items-center space-x-2">
                     <Button
                       variant="outline"
@@ -761,6 +933,21 @@ const SessionPage = () => {
                     >
                       <Edit className="w-4 h-4 mr-2" />
                       {isEditing ? "Done" : "Edit"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyToClipboard(
+                        `SOAP Note\n\nSubjective:\n${soapNote.subjective}\n\nObjective:\n${soapNote.objective}\n\nAssessment:\n${soapNote.assessment}\n\nPlan:\n${soapNote.plan}`,
+                        "soap_note"
+                      )}
+                      className="border-white text-white hover:bg-white hover:text-orange-500 bg-white/10"
+                    >
+                      {copiedText === "soap_note" ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
                     </Button>
                     <Button
                       variant="outline"
@@ -775,7 +962,7 @@ const SessionPage = () => {
                         <RefreshCw className="w-4 h-4" />
                       )}
                     </Button>
-            </div>
+                  </div>
                 </CardTitle>
                 <CardDescription className="text-orange-100">
                   AI-generated medical notes
@@ -796,7 +983,7 @@ const SessionPage = () => {
                       disabled={!isEditing}
                       className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                     />
-              </div>
+                  </div>
 
                   {/* Objective */}
                   <div className="space-y-2">
@@ -811,7 +998,7 @@ const SessionPage = () => {
                       disabled={!isEditing}
                       className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                     />
-            </div>
+                  </div>
 
                   {/* Assessment */}
                   <div className="space-y-2">
@@ -826,7 +1013,7 @@ const SessionPage = () => {
                       disabled={!isEditing}
                       className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                     />
-              </div>
+                  </div>
 
                   {/* Plan */}
                   <div className="space-y-2">
@@ -841,10 +1028,10 @@ const SessionPage = () => {
                       disabled={!isEditing}
                       className="border-gray-200 focus:border-orange-400 focus:ring-orange-400"
                     />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           {/* Email Section - Only show for non-recording status */}

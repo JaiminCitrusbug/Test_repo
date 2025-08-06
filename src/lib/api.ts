@@ -62,6 +62,17 @@ export interface SOAPNote {
   updated_at: string;
 }
 
+export interface RegenerateSOAPNoteResponse {
+  session_id: string;
+  soap_note: {
+    subjective: string;
+    objective: string;
+    assessment: string;
+    plan: string;
+  };
+  status: string;
+}
+
 export interface EmailLog {
   id: string;
   session_id: string;
@@ -339,8 +350,8 @@ class ApiClient {
   }
 
   // NEW: Upload Audio API with transcription integration
-  async uploadAudio(sessionId: string, audioFile: File): Promise<ApiResponse<AudioUploadResponse>> {
-    return this.uploadFile<AudioUploadResponse>(`/sessions/${sessionId}/upload-audio`, audioFile);
+  async uploadAudio(sessionId: string, audioFile: File, additionalData?: Record<string, any>): Promise<ApiResponse<AudioUploadResponse>> {
+    return this.uploadFile<AudioUploadResponse>(`/sessions/${sessionId}/upload-audio`, audioFile, additionalData);
   }
 
   async getSession(sessionId: string): Promise<ApiResponse<Session>> {
@@ -387,12 +398,12 @@ class ApiClient {
     });
   }
 
-  async regenerateSOAPNote(sessionId: string, section?: string): Promise<ApiResponse<SOAPNote>> {
+  async regenerateSOAPNote(sessionId: string, section?: string): Promise<ApiResponse<RegenerateSOAPNoteResponse>> {
     const endpoint = section 
       ? `/soap/${sessionId}/regenerate?section=${section}`
       : `/soap/${sessionId}/regenerate`;
     
-    return this.request<SOAPNote>(endpoint, {
+    return this.request<RegenerateSOAPNoteResponse>(endpoint, {
       method: 'POST',
     });
   }
