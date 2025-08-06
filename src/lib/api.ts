@@ -19,10 +19,12 @@ export interface Session {
   patient_name: string;
   patient_email?: string;
   session_title?: string;
-  status: 'active' | 'completed' | 'archived';
+  status: 'active' | 'completed' | 'archived' | 'transcribing' | 'failed';
   audio_file_path?: string;
   audio_duration?: string;
   transcript?: string;
+  transcription_file_url?: string;
+  deepgram_request_id?: string;
   soap_note?: SOAPNote;
   created_at: string;
   updated_at: string;
@@ -99,6 +101,15 @@ export interface SendEmailRequest {
   doctor_email?: string;
   patient_email?: string;
   send_to_patient: boolean;
+}
+
+// Audio Upload Response Types
+export interface AudioUploadResponse {
+  s3_url: string;
+  status: string;
+  transcription_status: string;
+  deepgram_request_id?: string;
+  error?: string;
 }
 
 // API Response Types
@@ -290,7 +301,7 @@ class ApiClient {
       method: 'POST',
     });
     
-        this.clearAccessToken();
+    this.clearAccessToken();
     return response;
   }
 
@@ -306,8 +317,9 @@ class ApiClient {
     });
   }
 
-  async uploadAudio(sessionId: string, audioFile: File): Promise<ApiResponse<Session>> {
-    return this.uploadFile<Session>(`/sessions/${sessionId}/upload-audio`, audioFile);
+  // NEW: Upload Audio API with transcription integration
+  async uploadAudio(sessionId: string, audioFile: File): Promise<ApiResponse<AudioUploadResponse>> {
+    return this.uploadFile<AudioUploadResponse>(`/sessions/${sessionId}/upload-audio`, audioFile);
   }
 
   async getSession(sessionId: string): Promise<ApiResponse<Session>> {

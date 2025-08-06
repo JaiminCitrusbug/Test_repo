@@ -10,6 +10,7 @@ export const useAuth = () => {
     login: context.login,
     logout: context.logout,
     register: context.register,
+    signup: context.register, // Alias for register function
     getCurrentUser: context.getCurrentUser,
   };
 }; 
